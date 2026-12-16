@@ -79,6 +79,25 @@ public class SqliteStorageManager extends MySQLStorageManager {
     }
 
     @Override
+    protected void ensureColumnExists(String table, String column, String definition) throws SQLException {
+        boolean found = false;
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery("PRAGMA table_info(`" + table + "`);")) {
+            while (rs.next()) {
+                if (column.equalsIgnoreCase(rs.getString("name"))) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found) {
+            try (Statement alter = connection.createStatement()) {
+                alter.executeUpdate("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` " + definition + ";");
+            }
+        }
+    }
+
+    @Override
     protected void checkConnection() {
         // No need in SQLite
     }

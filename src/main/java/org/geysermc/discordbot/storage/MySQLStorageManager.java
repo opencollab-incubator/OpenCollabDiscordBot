@@ -92,7 +92,7 @@ public class MySQLStorageManager extends AbstractStorageManager {
     }
 
     protected void ensureColumnExists(String table, String column, String definition) throws SQLException {
-        try (ResultSet rs = connection.getMetaData().getColumns(null, null, table, column)) {
+        try (ResultSet rs = connection.getMetaData().getColumns(connection.getCatalog(), null, table, column)) {
             if (!rs.next()) {
                 try (Statement alter = connection.createStatement()) {
                     alter.executeUpdate("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` " + definition + ";");

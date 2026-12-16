@@ -26,6 +26,8 @@
 package org.geysermc.discordbot.http.html;
 
 import net.dv8tion.jda.api.entities.User;
+import org.geysermc.discordbot.permissions.PermissionManager;
+import org.geysermc.discordbot.permissions.UserPermissions;
 
 public abstract class Base extends HtmlPage {
     protected final User user;
@@ -151,6 +153,13 @@ public abstract class Base extends HtmlPage {
                                                                 .addInnerElement(Element.a("/appeals")
                                                                         .addClass("px-3 py-1.5 rounded-md hover:bg-white/10 transition")
                                                                         .addInnerElement("Appeals"))
+                                                                .addInnerElement(
+                                                                        user != null && PermissionManager.hasPermission(user, UserPermissions.MANAGE_BAD_IMAGES)
+                                                                                ? Element.a("/bad-images")
+                                                                                        .addClass("px-3 py-1.5 rounded-md hover:bg-white/10 transition")
+                                                                                        .addInnerElement("Bad Images")
+                                                                                : HtmlRenderable.EMPTY
+                                                                )
                                                                 .addInnerElement(Header.ELEMENT)
                                                 )
                                 )

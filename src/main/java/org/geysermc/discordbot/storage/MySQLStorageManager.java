@@ -1040,7 +1040,8 @@ public class MySQLStorageManager extends AbstractStorageManager {
     public int addBadImage(BadImage image) {
         checkConnection();
         try (PreparedStatement addImg = connection.prepareStatement(
-                "INSERT INTO `bad_images` (`similarity_hash`, `b64_source`) VALUES (?, ?);")) {
+                "INSERT INTO `bad_images` (`similarity_hash`, `b64_source`) VALUES (?, ?);",
+                Statement.RETURN_GENERATED_KEYS)) {
             addImg.setString(1, image.similarityHash());
             addImg.setString(2, image.b64SourceImg());
             addImg.executeUpdate();
@@ -1065,15 +1066,32 @@ public class MySQLStorageManager extends AbstractStorageManager {
     }
 
     @Override
+    public BadImage getBadImage(int id) {
+        checkConnection();
+        try (PreparedStatement getImage = connection.prepareStatement(
+                "SELECT `id`, `similarity_hash`, `b64_source` FROM `bad_images` WHERE `id`=?;")) {
+            getImage.setInt(1, id);
+
+            try (ResultSet rs = getImage.executeQuery()) {
+                if (rs.next()) {
+                    return new BadImage(rs.getInt("id"), rs.getString("similarity_hash"), rs.getString("b64_source"));
+                }
+            }
+        } catch (SQLException ignored) { }
+
+        return null;
+    }
+
+    @Override
     public List<BadImage> getBadImages() {
         checkConnection();
         List<BadImage> images = new ArrayList<>();
         try (PreparedStatement getImages = connection.prepareStatement(
-                "SELECT `similarity_hash`, `b64_source` FROM `bad_images`;")) {
+                "SELECT `id`, `similarity_hash`, `b64_source` FROM `bad_images` ORDER BY `id` DESC;")) {
 
             try (ResultSet rs = getImages.executeQuery()) {
                 while (rs.next()) {
-                    images.add(new BadImage(rs.getString("similarity_hash"), rs.getString("b64_source")));
+                    images.add(new BadImage(rs.getInt("id"), rs.getString("similarity_hash"), rs.getString("b64_source")));
                 }
             }
         } catch (SQLException ignored) { }

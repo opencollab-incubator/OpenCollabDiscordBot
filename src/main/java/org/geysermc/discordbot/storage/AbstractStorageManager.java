@@ -487,6 +487,13 @@ public abstract class AbstractStorageManager {
     public abstract void removeBadImage(int id);
 
     /**
+     * Gets a bad image by its database ID
+     * @param id the db id
+     * @return the bad image, or {@code null} if not found
+     */
+    public abstract BadImage getBadImage(int id);
+
+    /**
      * Gets all bad images in the database
      * @return bad images
      */

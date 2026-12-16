@@ -31,7 +31,8 @@ import java.util.List;
 public enum UserPermissions {
     CONFIGURE_ALL_SERVERS,
     MANAGE_ALL_PERMISSIONS,
-    MANAGE_USER_RANKS;
+    MANAGE_USER_RANKS,
+    MANAGE_BAD_IMAGES;
 
     public static int getRawValue(UserPermissions... permissions) {
         int perms = 0;

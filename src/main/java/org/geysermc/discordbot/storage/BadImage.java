@@ -45,12 +45,16 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 
-public record BadImage(String similarityHash, String b64SourceImg) {
+public record BadImage(int id, String similarityHash, String b64SourceImg) {
     private static final List<HashingAlgorithm> HASHERS = List.of(
             new AverageHash(512),
             new PerceptiveHash(512),
             new DifferenceHash(512, DifferenceHash.Precision.Triple)
     );
+
+    public BadImage(String similarityHash, String b64SourceImg) {
+        this(-1, similarityHash, b64SourceImg);
+    }
 
     public BadImage(Message.Attachment attachment) {
         BufferedImage image = RestClient.getImage(attachment.getUrl());
@@ -63,7 +67,7 @@ public record BadImage(String similarityHash, String b64SourceImg) {
         } catch (IOException ioe) {
             throw new UncheckedIOException(ioe);
         }
-        this(hash(image), sourceB64);
+        this(-1, hash(image), sourceB64);
     }
 
     public double getSimilarity(BadImage image) {

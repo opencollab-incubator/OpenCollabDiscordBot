@@ -20,12 +20,12 @@ jobs:
         with:
           setup-java_java-version: 25
 
-      - name: Build GeyserBot
+      - name: Build OpenCollabBot
         run: ./gradlew build
 
       - name: Archive artifacts
         uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: GeyserBot
-          path: build/libs/GeyserBot.jar
+          name: OpenCollabBot
+          path: build/libs/OpenCollabBot.jar

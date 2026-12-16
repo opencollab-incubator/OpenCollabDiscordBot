@@ -33,17 +33,20 @@ public enum MemberRank {
             "Booster", "gem", Color.decode("#e252d2")
     ),
     CONTRIBUTOR(
-            "Contributor", "sliders", Color.decode("#e2821b")
+            "Contributor", "sliders", Color.decode("#e2821b"),
+            MemberRolePermissions.CLOSE_FORUM_POSTS
     ),
     DEVELOPER(
             "Developer", "code", Color.decode("#17a770"),
-            MemberRolePermissions.CONFIGURE_SERVER
+            MemberRolePermissions.CONFIGURE_SERVER,
+            MemberRolePermissions.CLOSE_FORUM_POSTS
     ),
     PROJECT_LEAD(
             "Project Lead", "flag", Color.decode("#32a0f7"),
             MemberRolePermissions.CONFIGURE_SERVER,
             MemberRolePermissions.MANAGE_RANKS,
-            MemberRolePermissions.MANAGE_PERMISSIONS
+            MemberRolePermissions.MANAGE_PERMISSIONS,
+            MemberRolePermissions.CLOSE_FORUM_POSTS
     ),
     SERVER_MANAGER(
             "Server Manager", "shield-halved", Color.decode("#3159f7"),
@@ -53,7 +56,8 @@ public enum MemberRank {
             MemberRolePermissions.VIEW_TICKETS,
             MemberRolePermissions.MANAGE_TICKETS,
             MemberRolePermissions.VIEW_APPEALS,
-            MemberRolePermissions.MANAGE_APPEALS
+            MemberRolePermissions.MANAGE_APPEALS,
+            MemberRolePermissions.CLOSE_FORUM_POSTS
     );
 
     private final String name;

@@ -63,6 +63,7 @@ public class ServerConfiguration {
     public static final Configuration<List<TextChannel>> DONT_LOG = registerChannels("dont-log", "Don't Log", TextChannel.class);
     public static final Configuration<TextChannel> EXPLOIT_REPORTS_NOTIFY_CHANNEL = registerChannel("exploit-reports-notify-channel", "Exploit Reports Notify Channel", TextChannel.class);
     public static final Configuration<ForumChannel> FORUM_CHANNEL = registerChannel("forum-channel", "Forum Channel", ForumChannel.class);
+    public static final Configuration<String> FORUM_AUTO_REPLY_TAG = registerString("forum-auto-reply-tag", "Forum Auto-Reply Tag");
     public static final Configuration<TextChannel> HEALTH_CHECK_CHANNEL = registerChannel("health-check-channel", "Health Check Channel", TextChannel.class);
     public static final Configuration<List<String>> HEALTH_CHECK_URLS = registerStrings("health-check-urls", "Health Check URLs");
     public static final Configuration<TextChannel> HONEY_POT_CHANNEL = registerChannel("honey-pot-channel", "Honey Pot Channel", TextChannel.class);

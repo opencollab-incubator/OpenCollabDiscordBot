@@ -63,7 +63,7 @@ public class Configure extends Base {
         SECTION_KEYS.put("Leveling", List.of("dont-level", "rank-roles"));
         SECTION_KEYS.put("Content & Feeds", List.of(
                 "donations-feeds-channel", "rss-feeds-channels", "rss-feeds-links",
-                "forum-channel", "preview-channel", "preview-feeds-channel", "tag-repo"
+                "forum-channel", "forum-auto-reply-tag", "preview-channel", "preview-feeds-channel", "tag-repo"
         ));
     }
 

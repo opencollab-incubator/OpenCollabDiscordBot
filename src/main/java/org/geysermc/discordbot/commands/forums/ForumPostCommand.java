@@ -30,6 +30,7 @@ import com.jagrosh.jdautilities.command.SlashCommandEvent;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.Permission;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.Channel;
 import net.dv8tion.jda.api.entities.channel.concrete.ForumChannel;
@@ -46,6 +47,8 @@ import net.dv8tion.jda.api.managers.channel.concrete.ThreadChannelManager;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import net.dv8tion.jda.internal.utils.Checks;
 import org.geysermc.discordbot.commands.BotSlashCommand;
+import org.geysermc.discordbot.permissions.MemberRolePermissions;
+import org.geysermc.discordbot.permissions.PermissionManager;
 import org.geysermc.discordbot.storage.ServerConfiguration;
 import org.geysermc.discordbot.storage.ServerModule;
 import org.geysermc.discordbot.util.BotColors;
@@ -193,7 +196,6 @@ public class ForumPostCommand extends BotSlashCommand {
         public ClosePostSubCommand() {
             this.name = "close";
             this.help = "Close post";
-            this.userPermissions = new Permission[] { Permission.MANAGE_THREADS };
         }
 
         @Override
@@ -203,12 +205,21 @@ public class ForumPostCommand extends BotSlashCommand {
                 return;
             }
 
-            if (event.getChannel().asThreadChannel().isArchived()) {
+            ThreadChannel thread = event.getChannel().asThreadChannel();
+            Member member = event.getMember();
+            if (member == null || !(thread.getOwnerIdLong() == member.getIdLong()
+                    || PermissionManager.hasPermission(member, MemberRolePermissions.CLOSE_FORUM_POSTS)
+                    || member.hasPermission(Permission.MANAGE_THREADS))) {
+                event.reply("Only the post owner, allowed ranks, or members with Manage Threads permission can close this post").setEphemeral(true).queue();
+                return;
+            }
+
+            if (thread.isArchived()) {
                 event.reply("Post is already closed").setEphemeral(true).queue();
                 return;
             }
 
-            ThreadChannelManager manager = event.getChannel().asThreadChannel().getManager();
+            ThreadChannelManager manager = thread.getManager();
             event.reply("Closing post...").queue(
                     reply -> manager.setLocked(true).setArchived(true).queue(
                             unused -> reply.editOriginal("Post is closed").queue(),

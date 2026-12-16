@@ -25,6 +25,7 @@
 
 package org.geysermc.discordbot.tag;
 
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 
@@ -33,13 +34,16 @@ import java.util.List;
 public class ContentTag extends Tag {
     private final String content;
 
-    public ContentTag(List<Button> buttons, String content) {
-        super(buttons);
+    public ContentTag(String name, List<Button> buttons, String content, boolean hidden) {
+        super(name, buttons, hidden);
         this.content = content;
     }
 
     @Override
     public void append(MessageCreateBuilder builder) {
         builder.setContent(this.content);
+        if (!getButtons().isEmpty()) {
+            builder.setComponents(ActionRow.of(getButtons()));
+        }
     }
 }

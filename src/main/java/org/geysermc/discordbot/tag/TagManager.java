@@ -34,6 +34,7 @@ import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.events.session.ReadyEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.apache.commons.io.FileUtils;
+import org.geysermc.discordbot.listeners.ErrorAnalyzer;
 import org.geysermc.discordbot.storage.ServerConfiguration;
 import org.geysermc.discordbot.util.BotColors;
 import org.geysermc.discordbot.util.PropertiesManager;
@@ -46,34 +47,45 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 public class TagManager extends ListenerAdapter {
     private static final Logger log = LoggerFactory.getLogger(TagManager.class);
-    private final Map<Long, Map<String, Tag>> TAGS = new HashMap<>();
+    private final Map<Long, Map<String, Tag>> TAGS = new ConcurrentHashMap<>();
+    private final Map<Long, Map<String, IssueTag>> ISSUE_RESPONSES = new ConcurrentHashMap<>();
+    private final Map<Long, Map<String, String>> SELF_HELP = new ConcurrentHashMap<>();
+
+    public record LoadedTags(Map<String, Tag> tags, Map<String, IssueTag> issueResponses, Map<String, String> selfHelp) {
+    }
 
     public boolean refreshTags(Guild guild) throws IOException {
         String repoUrl = ServerConfiguration.TAG_REPO.get(guild);
-        if (repoUrl == null) return false;
+        if (repoUrl == null || repoUrl.isBlank()) return false;
+
+        File targetDir = new File("tags", guild.getId());
+        if (targetDir.exists()) {
+            FileUtils.deleteDirectory(targetDir);
+        }
 
         log.info("[{} Tags] Fetching new tags from {}.", guild.getName(), repoUrl);
-        Process gitProcess = Runtime.getRuntime().exec(new String[]{"git", "clone", repoUrl, "tags/" + guild.getId()});
+        Process gitProcess = Runtime.getRuntime().exec(new String[]{"git", "clone", repoUrl, targetDir.getPath()});
 
         Thread t = new Thread(() -> {
             log.info("[{} Tags] Waiting for fetch to complete.", guild.getName());
-            while (gitProcess.isAlive()) {
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException e) {
-                    throw new RuntimeException(e);
-                }
+            try {
+                gitProcess.waitFor();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(e);
             }
             log.info("[{} Tags] Completed fetch! Loading tags...", guild.getName());
 
             try {
-                Map<String, Tag> tags = fromPath(Path.of("tags", guild.getId()));
-                TAGS.put(guild.getIdLong(), tags);
+                LoadedTags loaded = loadFromPath(targetDir.toPath());
+                setTagsForGuild(guild.getIdLong(), loaded);
 
-                FileUtils.deleteDirectory(new File("tags", guild.getId()));
+                FileUtils.deleteDirectory(targetDir);
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -83,47 +95,68 @@ public class TagManager extends ListenerAdapter {
         return true;
     }
 
+    public void setTagsForGuild(long guildId, LoadedTags loaded) {
+        TAGS.put(guildId, loaded.tags());
+        ISSUE_RESPONSES.put(guildId, loaded.issueResponses());
+        SELF_HELP.put(guildId, loaded.selfHelp());
+    }
+
     public Tag getTag(Guild guild, String tagName) {
+        if (guild == null || tagName == null) return null;
         Map<String, Tag> tags = TAGS.get(guild.getIdLong());
         if (tags == null || tags.isEmpty()) return null;
 
-        return tags.get(tagName.toLowerCase());
+        return tags.get(tagName.toLowerCase(Locale.ROOT));
     }
 
     public Map<String, Tag> getTags(Guild guild) {
-        if (!TAGS.containsKey(guild.getIdLong())) return Map.of();
-        else return TAGS.get(guild.getIdLong());
+        if (guild == null) return Map.of();
+        return TAGS.getOrDefault(guild.getIdLong(), Map.of());
     }
 
-    private Map<String, Tag> fromPath(Path path) throws IOException {
-        Map<String, Tag> tags = new HashMap<>();
+    public Map<String, IssueTag> getIssueResponses(Guild guild) {
+        if (guild == null) return Map.of();
+        return ISSUE_RESPONSES.getOrDefault(guild.getIdLong(), Map.of());
+    }
 
-        if (Files.notExists(path)) return tags;
+    public Map<String, String> getSelfHelp(Guild guild) {
+        if (guild == null) return Map.of();
+        return SELF_HELP.getOrDefault(guild.getIdLong(), Map.of());
+    }
+
+    public static LoadedTags loadFromPath(Path path) throws IOException {
+        Map<String, Tag> tags = new HashMap<>();
+        Map<String, IssueTag> issueResponses = new HashMap<>();
+        Map<String, String> selfHelp = new HashMap<>();
+        loadFromPath(path, tags, issueResponses, selfHelp);
+        return new LoadedTags(tags, issueResponses, selfHelp);
+    }
+
+    private static void loadFromPath(Path path, Map<String, Tag> tags, Map<String, IssueTag> issueResponses, Map<String, String> selfHelp) throws IOException {
+        if (Files.notExists(path)) return;
 
         if (Files.isDirectory(path)) {
-            if (path.getFileName().toString().equals(".git")) return tags;
-            Files.list(path).forEach(p -> {
-                try {
-                    tags.putAll(fromPath(p));
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
+            if (path.getFileName().toString().equals(".git")) return;
+            try (Stream<Path> entries = Files.list(path)) {
+                for (Path p : entries.toList()) {
+                    loadFromPath(p, tags, issueResponses, selfHelp);
                 }
-            });
+            }
         } else if (Files.isRegularFile(path)) {
             String filename = path.getFileName().toString();
             if (!filename.endsWith(".tag")) {
                 log.warn("{} is in the tag directory but is not a valid tag!", filename);
-                return tags;
+                return;
             }
 
-            String name = filename.substring(0, filename.length() - 4);
+            String name = filename.substring(0, filename.length() - 4).toLowerCase(Locale.ROOT);
 
             String data = Files.readString(path);
 
             String[] splitData = data.split("---", 2);
             if (splitData.length == 1) {
                 log.warn("{} has no header, cannot load this tag!", name);
-                return tags;
+                return;
             }
 
             Map<String, String> headerData = new HashMap<>();
@@ -131,61 +164,112 @@ public class TagManager extends ListenerAdapter {
             String rawContent = splitData[1].trim();
             List<Button> buttons = new ArrayList<>();
             List<String> aliases = new ArrayList<>();
+            String[] issueTriggers = null;
+            String[] selfHelpTriggers = null;
 
             int lineNum = 1;
-            for (String headerLine : header.split("\n")) {
-                if (!headerLine.contains(":") && !headerLine.isBlank()) {
-                    log.warn("Invalid header line at line {}.", lineNum);
+            for (String headerLine : header.split("\\R")) {
+                if (headerLine.isBlank()) {
+                    lineNum++;
+                    continue;
+                }
+                if (!headerLine.contains(":")) {
+                    log.warn("Invalid header line at line {} in {}.", lineNum, filename);
+                    lineNum++;
                     continue;
                 }
 
                 String[] headerLineParts = headerLine.split(":", 2);
+                String key = headerLineParts[0].trim();
+                String value = headerLineParts[1].trim();
 
-                switch (headerLineParts[0].trim()) {
-                    case "type" -> {
-                        headerData.put(headerLineParts[0].trim(), headerLineParts[1].trim().toLowerCase());
-                    }
-                    case "aliases" -> {
-                        aliases.addAll(Arrays.stream(headerLineParts[1].split(",")).map(String::trim).toList());
-                    }
+                switch (key) {
+                    case "type", "hidden" -> headerData.put(key, value.toLowerCase(Locale.ROOT));
+                    case "aliases" -> aliases.addAll(Arrays.stream(value.split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .toList());
+                    case "issues" -> issueTriggers = value.split("\\|\\|");
+                    case "help" -> selfHelpTriggers = value.split("\\|\\|");
                     case "button" -> {
-                        String[] buttonData = headerLineParts[1].trim().replace("[", "").replace(")", "").split("]\\(");
-                        buttons.add(Button.link(buttonData[1], buttonData[0]));
+                        String[] buttonData = value.replace("[", "").replace(")", "").split("]\\(");
+                        if (buttonData.length == 2) {
+                            buttons.add(Button.link(buttonData[1], buttonData[0]));
+                        }
                     }
                     case "tagButton" -> {
-                        String[] buttonData = headerLineParts[1].trim().split(",");
-                        boolean ephermal = buttonData[3].equals("true");
+                        String[] buttonData = value.split(",");
+                        boolean ephemeral = buttonData[3].equals("true");
                         buttons.add(Button.of(
                                 ButtonStyle.fromKey(Integer.parseInt(buttonData[2])),
-                                "tag-" + (ephermal ? "silent-" : "") + buttonData[1],
+                                "tag-" + (ephemeral ? "silent-" : "") + buttonData[1],
                                 buttonData[0]
                         ));
                     }
-                    default -> {
-                        headerData.put(headerLineParts[0], headerLineParts[1].trim());
-                    }
+                    default -> headerData.put(key, value);
                 }
 
                 lineNum++;
             }
 
-            Tag tag = switch (headerData.get("type")) {
-                case "embed" -> new EmbedTag(
-                        buttons, headerData.get("title"), rawContent,
-                        headerData.get("color"), headerData.get("titleUrl"),
-                        headerData.get("image")
-                );
-                case "text" -> new ContentTag(buttons, rawContent);
-                default -> throw new IllegalStateException("Unexpected tag type: " + headerData.get("type"));
-            };
+            String type = headerData.get("type");
+            if (type == null) {
+                log.warn("Missing tag type for tag '{}'! Ignoring tag.", name);
+                return;
+            }
 
-            tags.put(name.toLowerCase(), tag);
-            for (String alias : aliases) {
-                tags.put(alias.toLowerCase(), tag);
+            boolean hidden = Boolean.parseBoolean(headerData.get("hidden"));
+
+            switch (type) {
+                case "embed" -> {
+                    Tag tag = new EmbedTag(
+                            name, buttons, headerData.get("title"), rawContent,
+                            headerData.get("color"), headerData.get("titleUrl"),
+                            headerData.get("image"), hidden
+                    );
+                    tags.put(name, tag);
+                    for (String alias : aliases) {
+                        tags.put(alias.toLowerCase(Locale.ROOT), tag);
+                    }
+                }
+                case "text", "raw" -> {
+                    Tag tag = new ContentTag(name, buttons, rawContent, hidden);
+                    tags.put(name, tag);
+                    for (String alias : aliases) {
+                        tags.put(alias.toLowerCase(Locale.ROOT), tag);
+                    }
+                }
+                case "issue-only" -> {
+                    if (issueTriggers == null) {
+                        log.warn("Tag '{}' has no issues listed but is of type 'issue-only'.", name);
+                    }
+                }
+                default -> {
+                    log.warn("Unexpected tag type '{}' for tag '{}'! Ignoring tag.", type, name);
+                    return;
+                }
+            }
+
+            if (issueTriggers != null) {
+                String issueTitle = headerData.getOrDefault("title", issueTriggers[0].trim());
+                IssueTag issueTag = new IssueTag(issueTitle, rawContent);
+                for (String issue : issueTriggers) {
+                    String filtered = ErrorAnalyzer.filterIssueForProcessing(issue);
+                    if (!filtered.isEmpty()) {
+                        issueResponses.put(filtered, issueTag);
+                    }
+                }
+            }
+
+            if (selfHelpTriggers != null) {
+                for (String help : selfHelpTriggers) {
+                    String trimmed = help.trim();
+                    if (!trimmed.isEmpty()) {
+                        selfHelp.put(trimmed, rawContent);
+                    }
+                }
             }
         }
-
-        return tags;
     }
 
     @Override
@@ -193,7 +277,7 @@ public class TagManager extends ListenerAdapter {
         for (Guild guild : event.getJDA().getGuilds()) {
             try {
                 if (!refreshTags(guild)) {
-                    log.warn("Unable to load tags of %s, the repo URL is invalid.".formatted(guild.getName()));
+                    log.warn("Unable to load tags of {}, the repo URL is invalid.", guild.getName());
                 }
             } catch (IOException e) {
                 log.error("Error while refreshing tags for {}.", guild.getName(), e);
@@ -220,9 +304,9 @@ public class TagManager extends ListenerAdapter {
 
         if (tagName == null) return;
 
-        tagName = tagName.split(" ")[0];
+        tagName = tagName.split(" ")[0].toLowerCase(Locale.ROOT);
 
-        if (tags.containsKey(tagName.toLowerCase())) {
+        if (tags.containsKey(tagName)) {
             event.getMessage().reply(tags.get(tagName).create()).queue();
         } else {
             event.getMessage().replyEmbeds(new EmbedBuilder()
@@ -238,25 +322,26 @@ public class TagManager extends ListenerAdapter {
         String id = event.getInteraction().getCustomId();
         if (id.startsWith("tag-")) {
             String tagName;
-            boolean ephermal = false;
+            boolean ephemeral = false;
             if (id.startsWith("tag-silent-")) {
                 tagName = id.substring(11);
-                ephermal = true;
+                ephemeral = true;
             } else {
                 tagName = id.substring(4);
             }
 
+            tagName = tagName.toLowerCase(Locale.ROOT);
             Map<String, Tag> tags = TAGS.get(event.getGuild().getIdLong());
 
             if (tags == null || tags.isEmpty() || !tags.containsKey(tagName)) {
                 event.replyEmbeds(new EmbedBuilder()
                         .setDescription("Unknown tag name!")
                         .setColor(BotColors.FAILURE.getColor())
-                        .build()).setEphemeral(ephermal).queue();
+                        .build()).setEphemeral(ephemeral).queue();
                 return;
             }
 
-            event.reply(tags.get(tagName).create()).setEphemeral(ephermal).queue();
+            event.reply(tags.get(tagName).create()).setEphemeral(ephemeral).queue();
         }
     }
 }

@@ -25,7 +25,6 @@
 
 package org.geysermc.discordbot.tag;
 
-import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
@@ -33,16 +32,31 @@ import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 import java.util.List;
 
 public abstract class Tag {
+    private final String name;
     private final List<Button> buttons;
+    private final boolean hidden;
 
-    protected Tag(List<Button> buttons) {
+    protected Tag(String name, List<Button> buttons, boolean hidden) {
         if (buttons.size() > 5) throw new IllegalArgumentException("Tag can only contain a max of 5 buttons.");
+        this.name = name;
         this.buttons = buttons;
+        this.hidden = hidden;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public List<Button> getButtons() {
+        return buttons;
+    }
+
+    public boolean isHidden() {
+        return hidden;
     }
 
     public MessageCreateData create() {
         MessageCreateBuilder builder = new MessageCreateBuilder();
-        if (!buttons.isEmpty()) builder.setComponents(ActionRow.of(buttons));
         append(builder);
         return builder.build();
     }

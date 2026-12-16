@@ -39,8 +39,9 @@ import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.sourceforge.tess4j.ITesseract;
 import net.sourceforge.tess4j.Tesseract;
 import net.sourceforge.tess4j.TesseractException;
+import org.geysermc.discordbot.GeyserBot;
 import org.geysermc.discordbot.storage.ServerConfiguration;
-import org.geysermc.discordbot.tags.TagsManager;
+import org.geysermc.discordbot.tag.IssueTag;
 import org.geysermc.discordbot.util.*;
 import org.imgscalr.Scalr;
 import pw.chew.chewbotcca.util.RestClient;
@@ -225,24 +226,29 @@ public class ErrorAnalyzer extends Handler {
 
     private void errorHandler(String error, EmbedBuilder embedBuilder, MessageReceivedEvent event) {
         List<StackException> exceptions = Parser.parse(error);
+        String filteredError = filterIssueForProcessing(error);
+        Map<String, IssueTag> issueResponses = event.isFromGuild()
+                ? GeyserBot.tagManager.getIssueResponses(event.getGuild())
+                : Map.of();
 
         int embedLength = embedBuilder.length();
 
         // Add any errors that aren't from stack traces first
-        for (String issue : TagsManager.getIssueResponses().keySet()) {
+        for (Map.Entry<String, IssueTag> entry : issueResponses.entrySet()) {
             if (embedLength >= MessageEmbed.EMBED_MAX_LENGTH_BOT || embedBuilder.getFields().size() >= 25) {
                 // cannot have more than 25 embed fields
                 break;
             }
 
-            if (error.contains(issue)) {
-                String title = BotHelpers.trim(issue, MessageEmbed.TITLE_MAX_LENGTH);
+            if (containsIssue(filteredError, entry.getKey())) {
+                IssueTag tag = entry.getValue();
+                String title = BotHelpers.trim(tag.title(), MessageEmbed.TITLE_MAX_LENGTH);
 
                 if (MessageHelper.similarFieldExists(embedBuilder.getFields(), title)) {
                     continue;
                 }
 
-                String fix = BotHelpers.trim(TagsManager.getIssueResponses().get(issue), MessageEmbed.VALUE_MAX_LENGTH);
+                String fix = BotHelpers.trim(tag.content(), MessageEmbed.VALUE_MAX_LENGTH);
                 embedBuilder.addField(title, fix, false);
                 embedLength += title.length() + fix.length();
             }
@@ -266,7 +272,7 @@ public class ErrorAnalyzer extends Handler {
                 String exceptionTitle = (exception.getException() + ": " + exception.getDescription()).trim();
 
                 // If there is a fix for the exception, add it.
-                int exitCode = addFixIfPresent(exceptionTitle, embedBuilder);
+                int exitCode = addFixIfPresent(exceptionTitle, embedBuilder, issueResponses);
                 if (exitCode > 0) {
                     embedLength += exitCode;
                 } else if (exitCode == -1) {
@@ -306,31 +312,52 @@ public class ErrorAnalyzer extends Handler {
      * @return A positive integer equal to the size of the {@link MessageEmbed.Field} added to the {@link EmbedBuilder} if the issue wasn't already listed and a fix exists.
      * Will return -2 if the issue was already listed. Will return -1 if the issue was not already listed and no fix was found.
      */
-    private int addFixIfPresent(String issue, EmbedBuilder embedBuilder) {
-        // Cut down the issue so that comparisons to existing fields work
-        String fieldTitle = BotHelpers.trim(issue, MessageEmbed.TITLE_MAX_LENGTH);
-
-        if (MessageHelper.similarFieldExists(embedBuilder.getFields(), fieldTitle)) {
-            return -2;
-        }
-
-        String lowerCaseIssue = issue.toLowerCase();
-        String fix = null;
-        for (String key : TagsManager.getIssueResponses().keySet()) {
-            String lowerCaseKey = key.toLowerCase();
-            if (lowerCaseIssue.contains(lowerCaseKey)) {
-                fix = TagsManager.getIssueResponses().get(key);
+    private int addFixIfPresent(String issue, EmbedBuilder embedBuilder, Map<String, IssueTag> issueResponses) {
+        String filteredIssue = filterIssueForProcessing(issue);
+        IssueTag tag = null;
+        for (Map.Entry<String, IssueTag> entry : issueResponses.entrySet()) {
+            if (containsIssue(filteredIssue, entry.getKey())) {
+                tag = entry.getValue();
                 break;
             }
         }
 
-        if (fix == null) {
+        if (tag == null) {
             return -1;
         } else {
-            String response = BotHelpers.trim(fix, MessageEmbed.VALUE_MAX_LENGTH);
+            String title = BotHelpers.trim(tag.title(), MessageEmbed.TITLE_MAX_LENGTH);
+            if (MessageHelper.similarFieldExists(embedBuilder.getFields(), title)) {
+                return -2;
+            }
+            String response = BotHelpers.trim(tag.content(), MessageEmbed.VALUE_MAX_LENGTH);
 
-            embedBuilder.addField(fieldTitle, response, false);
-            return fieldTitle.length() + response.length();
+            embedBuilder.addField(title, response, false);
+            return title.length() + response.length();
         }
+    }
+
+    /**
+     * Checks if the text contains the issue key, without matching a numeric key
+     * as a prefix of a longer number (e.g. "code-1" inside "code-13").
+     */
+    static boolean containsIssue(String text, String key) {
+        boolean endsWithDigit = !key.isEmpty() && Character.isDigit(key.charAt(key.length() - 1));
+        int index = text.indexOf(key);
+        while (index >= 0) {
+            int end = index + key.length();
+            if (!endsWithDigit || end >= text.length() || !Character.isDigit(text.charAt(end))) {
+                return true;
+            }
+            index = text.indexOf(key, index + 1);
+        }
+        return false;
+    }
+
+    public static String filterIssueForProcessing(String issue) {
+        return issue.trim().toLowerCase(Locale.ROOT)
+                .replace("\"", "").replace("'", "")
+                // Weird quotes OCR detects sometimes
+                .replace("‘", "").replace("’", "")
+                .replace("“", "").replace("”", "");
     }
 }

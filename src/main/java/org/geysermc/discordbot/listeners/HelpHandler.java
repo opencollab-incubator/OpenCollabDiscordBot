@@ -33,7 +33,7 @@ import net.dv8tion.jda.api.entities.User;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import org.apache.commons.collections4.CollectionUtils;
-import org.geysermc.discordbot.tags.TagsManager;
+import org.geysermc.discordbot.GeyserBot;
 import org.geysermc.discordbot.util.BotColors;
 import org.jetbrains.annotations.NotNull;
 
@@ -104,9 +104,12 @@ public class HelpHandler extends Handler {
                 }
             }
 
+            String selfHelp = GeyserBot.tagManager.getSelfHelp(event.getGuild()).get(listKeyWords.get(index));
+            if (selfHelp == null) return;
+
             EmbedBuilder embedBuilder = new EmbedBuilder();
             embedBuilder.setTitle("Help Provider");
-            embedBuilder.setDescription(TagsManager.getSelfHelp().get(listKeyWords.get(index)));
+            embedBuilder.setDescription(selfHelp);
             embedBuilder.addField("GeyserWiki", "https://wiki.geysermc.org", false);
             embedBuilder.addField("Geyser Discord Bot Usage and Tools", "https://wiki.geysermc.org/other/discord-bot-usage/", false);
             embedBuilder.setColor(BotColors.SUCCESS.getColor());

@@ -44,6 +44,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 public class TagCommand extends FilteredSlashCommand {
 
@@ -80,7 +81,7 @@ public class TagCommand extends FilteredSlashCommand {
 
     @Override
     public void onAutoComplete(CommandAutoCompleteInteractionEvent event) {
-        //if (!event.isFromGuild()) return;
+        if (!event.isFromGuild()) return;
         // Get the query
         String query = event.getFocusedOption().getValue();
 
@@ -98,7 +99,12 @@ public class TagCommand extends FilteredSlashCommand {
     List<String> potentialTags(String query, Guild guild) {
         List<String> potential = new ArrayList<>();
 
-        for (String name : GeyserBot.tagManager.getTags(guild).keySet()) {
+        for (Map.Entry<String, Tag> entry : GeyserBot.tagManager.getTags(guild).entrySet()) {
+            if (entry.getValue().isHidden()) {
+                continue;
+            }
+
+            String name = entry.getKey();
             // Check if the name starts with the query
             if (name.toLowerCase().startsWith(query.toLowerCase())) {
                 potential.add(name);

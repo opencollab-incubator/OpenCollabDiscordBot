@@ -40,12 +40,13 @@ import org.geysermc.discordbot.util.BotColors;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class EmbedTag extends Tag {
     private final String title, description, color, titleUrl, image;
 
-    public EmbedTag(List<Button> buttons, String title, String description, String color, String titleUrl, String image) {
-        super(buttons);
+    public EmbedTag(String name, List<Button> buttons, String title, String description, String color, String titleUrl, String image, boolean hidden) {
+        super(name, buttons, hidden);
         this.title = title;
         this.description = description;
         this.color = color;
@@ -55,21 +56,22 @@ public class EmbedTag extends Tag {
 
     @Override
     public void append(MessageCreateBuilder builder) {
-        Color rawColor;
-        try {
-            rawColor = Color.decode(this.color);
-        } catch (NumberFormatException e) {
+        Color rawColor = BotColors.SUCCESS.getColor();
+        if (this.color != null && !this.color.isEmpty()) {
             try {
-                rawColor = BotColors.valueOf(this.color.toUpperCase()).getColor();
-            } catch (IllegalArgumentException ex) {
-                rawColor = null;
+                rawColor = Color.decode(this.color);
+            } catch (NumberFormatException e) {
+                try {
+                    rawColor = BotColors.valueOf(this.color.toUpperCase(Locale.ROOT)).getColor();
+                } catch (IllegalArgumentException ignored) {
+                }
             }
         }
 
         List<ContainerChildComponent> components = new ArrayList<>();
 
         if (title != null && !title.isEmpty()) {
-            components.add(TextDisplay.of("# " + title));
+            components.add(TextDisplay.of("### " + title));
             components.add(Separator.createDivider(Separator.Spacing.LARGE));
         }
 
@@ -79,11 +81,10 @@ public class EmbedTag extends Tag {
             components.add(MediaGallery.of(MediaGalleryItem.fromUrl(image)));
         }
 
-        // TODO
-//        if (!buttons.isEmpty()) {
-//            components.add(Separator.createDivider(Separator.Spacing.SMALL));
-//            components.add(ActionRow.of(buttons));
-//        }
+        if (!getButtons().isEmpty()) {
+            components.add(Separator.createDivider(Separator.Spacing.SMALL));
+            components.add(ActionRow.of(getButtons()));
+        }
 
         builder.useComponentsV2()
                 .setComponents(Container.of(components).withAccentColor(rawColor));

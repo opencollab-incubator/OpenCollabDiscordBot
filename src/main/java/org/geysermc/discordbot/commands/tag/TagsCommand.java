@@ -35,6 +35,7 @@ import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.OptionData;
 import org.geysermc.discordbot.GeyserBot;
 import org.geysermc.discordbot.commands.filter.FilteredSlashCommand;
+import org.geysermc.discordbot.tag.Tag;
 import org.geysermc.discordbot.util.BotColors;
 import org.geysermc.discordbot.util.PropertiesManager;
 
@@ -42,6 +43,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 public class TagsCommand extends FilteredSlashCommand {
     public TagsCommand() {
@@ -79,9 +82,12 @@ public class TagsCommand extends FilteredSlashCommand {
         EmbedBuilder embed = new EmbedBuilder();
 
         // Get tag names based on search
+        String lowerSearch = search.toLowerCase(Locale.ROOT);
         List<String> tagNames = new ArrayList<>();
-        for (String tag : GeyserBot.tagManager.getTags(guild).keySet()) {
-            if (!tag.equals("alias") && tag.contains(search)) {
+        for (Map.Entry<String, Tag> entry : GeyserBot.tagManager.getTags(guild).entrySet()) {
+            String tag = entry.getKey();
+            Tag value = entry.getValue();
+            if (tag.equals(value.getName()) && !value.isHidden() && !tag.equals("alias") && tag.contains(lowerSearch)) {
                 tagNames.add(tag);
             }
         }

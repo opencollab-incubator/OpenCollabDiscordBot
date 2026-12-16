@@ -29,8 +29,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 public enum UserPermissions {
-    VIEW_APPEALS,
-    MANAGE_APPEALS,
     CONFIGURE_ALL_SERVERS,
     MANAGE_ALL_PERMISSIONS,
     MANAGE_USER_RANKS;

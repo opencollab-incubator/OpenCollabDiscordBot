@@ -25,12 +25,13 @@
 
 package org.geysermc.discordbot.storage;
 
+import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.User;
 
 import java.time.Instant;
 
-public record BanData(long userId, Instant issuedOn, Instant expiryTime, String reason) {
-    public BanData(User user, Instant issuedOn, Instant expiryTime, String reason) {
-        this(user.getIdLong(), issuedOn, expiryTime, reason);
+public record BanData(long userId, long guildId, Instant issuedOn, Instant expiryTime, String reason) {
+    public BanData(User user, Guild guild, Instant issuedOn, Instant expiryTime, String reason) {
+        this(user.getIdLong(), guild.getIdLong(), issuedOn, expiryTime, reason);
     }
 }

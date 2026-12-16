@@ -138,6 +138,7 @@ public class ServerCard extends Element {
         boolean leaderboard = ServerModule.LEVELS.isEnabled(guild);
         boolean configure = false;
         boolean tickets = ServerModule.TICKETS.isEnabled(guild);
+        boolean appeals = false;
         if (user != null) {
             configure = PermissionManager.hasPermission(user, UserPermissions.CONFIGURE_ALL_SERVERS);
 
@@ -145,10 +146,12 @@ public class ServerCard extends Element {
                 Member member = guild.getMember(user);
                 configure = configure || PermissionManager.hasPermission(member, MemberRolePermissions.CONFIGURE_SERVER);
                 tickets = tickets && PermissionManager.hasPermission(member, MemberRolePermissions.VIEW_TICKETS);
+                appeals = PermissionManager.hasPermission(member, MemberRolePermissions.VIEW_APPEALS)
+                        || PermissionManager.hasPermission(member, MemberRolePermissions.MANAGE_APPEALS);
             }
         }
 
-        if (!leaderboard && !configure && !tickets) return;
+        if (!leaderboard && !configure && !tickets && !appeals) return;
 
         Element buttonContainer = Element.div("flex flex-wrap gap-2 px-4 pb-4");
 
@@ -162,6 +165,10 @@ public class ServerCard extends Element {
 
         if (tickets) {
             buttonContainer.addInnerElement(makeButton(guild, "tickets", "Tickets"));
+        }
+
+        if (appeals) {
+            buttonContainer.addInnerElement(makeButton(guild, "appeals", "Appeals"));
         }
 
         this.addInnerElement(buttonContainer);

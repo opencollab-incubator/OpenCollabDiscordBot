@@ -26,6 +26,8 @@
 package org.geysermc.discordbot.http.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.User;
 import org.geysermc.discordbot.GeyserBot;
 import org.geysermc.discordbot.http.PageUtils;
@@ -33,8 +35,8 @@ import org.geysermc.discordbot.http.html.RedirectHtmlPage;
 import org.geysermc.discordbot.http.pages.appeals.AppealsCreate;
 import org.geysermc.discordbot.http.pages.appeals.AppealsView;
 import org.geysermc.discordbot.http.pages.Error;
+import org.geysermc.discordbot.permissions.MemberRolePermissions;
 import org.geysermc.discordbot.permissions.PermissionManager;
-import org.geysermc.discordbot.permissions.UserPermissions;
 import org.geysermc.discordbot.storage.Appeal;
 import org.geysermc.discordbot.storage.BanData;
 import org.geysermc.discordbot.util.ModerationHelper;
@@ -53,8 +55,6 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -77,12 +77,38 @@ public class AppealsController {
         return PageUtils.getResponse(request, principal, new AppealsView(user));
     }
 
+    @GetMapping("/{guildId}/appeals")
+    public ResponseEntity<String> guildAppeals(HttpServletRequest request, @AuthenticationPrincipal OAuth2User principal, @PathVariable String guildId) {
+        User user = null;
+        if (principal != null) {
+            String userId = principal.getAttribute("id");
+            user = GeyserBot.getJDA().retrieveUserById(userId).complete();
+        }
+
+        if (user == null) {
+            return PageUtils.getResponse(request, principal, new Error(null, HttpStatus.UNAUTHORIZED, "You must be logged in to view this page."), HttpStatus.UNAUTHORIZED);
+        }
+
+        Guild guild = GeyserBot.getJDA().getGuildById(guildId);
+        if (guild == null) {
+            return PageUtils.getResponse(request, principal, new Error(user, HttpStatus.NOT_FOUND), HttpStatus.NOT_FOUND);
+        }
+
+        Member member = guild.getMember(user);
+        if (member == null || (!PermissionManager.hasPermission(member, MemberRolePermissions.VIEW_APPEALS)
+                && !PermissionManager.hasPermission(member, MemberRolePermissions.MANAGE_APPEALS))) {
+            return PageUtils.getResponse(request, principal, new Error(user, HttpStatus.FORBIDDEN, "You do not have permission to view appeals for this server."), HttpStatus.FORBIDDEN);
+        }
+
+        return PageUtils.getResponse(request, principal, new AppealsView(user, guild));
+    }
+
     @GetMapping("/appeals/create")
     public ResponseEntity<String> create(HttpServletRequest request, @AuthenticationPrincipal OAuth2User principal) throws IOException {
         User user = null;
         if (principal != null) {
             String userId = principal.getAttribute("id");
-            user = GeyserBot.getJDA().getUserById(userId);
+            user = GeyserBot.getJDA().retrieveUserById(userId).complete();
         }
 
         if (user == null) {
@@ -90,7 +116,6 @@ public class AppealsController {
         }
 
         BanData data = GeyserBot.storageManager.getBan(user.getIdLong());
-        data = new BanData(user, Instant.EPOCH, Instant.now().plus(30, ChronoUnit.DAYS), "no no no");
 
         if (data == null) {
             return PageUtils.getResponse(request, principal, new Error(user, HttpStatus.BAD_REQUEST, "You do not have a ban to appeal!"));
@@ -113,7 +138,7 @@ public class AppealsController {
         User user = null;
         if (principal != null) {
             String userId = principal.getAttribute("id");
-            user = GeyserBot.getJDA().getUserById(userId);
+            user = GeyserBot.getJDA().retrieveUserById(userId).complete();
         }
 
         if (user == null) {
@@ -121,7 +146,6 @@ public class AppealsController {
         }
 
         BanData data = GeyserBot.storageManager.getBan(user.getIdLong());
-        //data = new BanData(user, Instant.EPOCH, Instant.now().plus(30, ChronoUnit.DAYS), "no no no");
 
         if (data == null) {
             return PageUtils.getResponse(request, principal, new Error(user, HttpStatus.BAD_REQUEST, "You do not have a ban to submit an appeal for!"));
@@ -133,7 +157,7 @@ public class AppealsController {
             return PageUtils.getResponse(request, principal, new Error(user, HttpStatus.BAD_REQUEST, "You have already appealed your current ban!"));
         }
 
-        int id = GeyserBot.storageManager.addAppeal(user, appealMessage);
+        int id = GeyserBot.storageManager.addAppeal(user, data.guildId(), appealMessage);
 
         if (id == -1) {
             return PageUtils.getResponse(request, principal, new Error(user, HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong while submitting your appeal."));
@@ -156,7 +180,7 @@ public class AppealsController {
         User user = null;
         if (principal != null) {
             String userId = principal.getAttribute("id");
-            user = GeyserBot.getJDA().getUserById(userId);
+            user = GeyserBot.getJDA().retrieveUserById(userId).complete();
         }
 
         if (user == null) {
@@ -168,20 +192,11 @@ public class AppealsController {
                     )).toString());
         }
 
-        if (!PermissionManager.hasPermission(user, UserPermissions.MANAGE_APPEALS)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(new JSONObject(Map.of(
-                            "code", 403,
-                            "message", "You do not have the permissions to access this endpoint."
-                    )).toString());
-        }
-
         int intId;
         try {
             intId = Integer.parseInt(id);
         } catch (NumberFormatException e) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(new JSONObject(Map.of(
                             "code", 400,
@@ -191,11 +206,22 @@ public class AppealsController {
 
         Appeal appeal = GeyserBot.storageManager.getAppeal(intId);
         if (appeal == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(new JSONObject(Map.of(
-                            "code", 400,
+                            "code", 404,
                             "message", "An invalid ID was provided. (Not found)"
+                    )).toString());
+        }
+
+        Guild originGuild = appeal.guildId() > 0 ? GeyserBot.getJDA().getGuildById(appeal.guildId()) : null;
+        Member moderator = originGuild != null ? originGuild.getMember(user) : null;
+        if (moderator == null || !PermissionManager.hasPermission(moderator, MemberRolePermissions.MANAGE_APPEALS)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(new JSONObject(Map.of(
+                            "code", 403,
+                            "message", "You do not have permission to manage appeals for this server."
                     )).toString());
         }
 

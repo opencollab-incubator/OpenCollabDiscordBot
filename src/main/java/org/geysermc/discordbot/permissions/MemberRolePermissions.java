@@ -33,7 +33,9 @@ public enum MemberRolePermissions {
     MANAGE_PERMISSIONS,
     MANAGE_RANKS,
     VIEW_TICKETS,
-    MANAGE_TICKETS;
+    MANAGE_TICKETS,
+    VIEW_APPEALS,
+    MANAGE_APPEALS;
 
     public static int getRawValue(MemberRolePermissions... permissions) {
         int perms = 0;

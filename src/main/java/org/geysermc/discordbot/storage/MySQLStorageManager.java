@@ -74,18 +74,31 @@ public class MySQLStorageManager extends AbstractStorageManager {
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `levels` (`id` INT NOT NULL AUTO_INCREMENT, `server` BIGINT NOT NULL, `user` BIGINT NOT NULL, `level` INT NOT NULL, `xp` INT NOT NULL, `messages` INT NOT NULL, PRIMARY KEY(`id`), UNIQUE KEY `level_constraint` (`server`,`user`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `slow_mode` (`channel` BIGINT NOT NULL, `server` BIGINT NOT NULL, `delay` INT NOT NULL, PRIMARY KEY(`channel`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `tickets` (`client_id` VARCHAR(32) NOT NULL, `id` INT NOT NULL, PRIMARY KEY(`client_id`));");
-        createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `appeals` (`id` INT NOT NULL AUTO_INCREMENT, `action_time` BIGINT NOT NULL, `time` BIGINT NOT NULL, `user` BIGINT NOT NULL, `message` TEXT NOT NULL, `state` INT NOT NULL, PRIMARY KEY(`id`));");
+        createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `appeals` (`id` INT NOT NULL AUTO_INCREMENT, `guild` BIGINT NOT NULL DEFAULT 0, `action_time` BIGINT NOT NULL, `time` BIGINT NOT NULL, `user` BIGINT NOT NULL, `message` TEXT NOT NULL, `state` INT NOT NULL, PRIMARY KEY(`id`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `user_permissions` (`user` BIGINT NOT NULL, `permissions` TEXT NOT NULL, PRIMARY KEY(`user`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `member_role_permissions` (`guild_snowflake` TEXT NOT NULL, `permissions` TEXT NOT NULL, PRIMARY KEY(`guild_snowflake`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `user_ranks` (`user` BIGINT NOT NULL, `ranks` TEXT NOT NULL, PRIMARY KEY(`user`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `member_ranks` (`guild_member` TEXT NOT NULL, `ranks` TEXT NOT NULL, PRIMARY KEY(`user`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `auth_sessions` (`token_hash` VARCHAR(64) NOT NULL, `user` BIGINT NOT NULL, `attributes` TEXT NOT NULL, `expires_at` BIGINT NOT NULL, PRIMARY KEY(`token_hash`));");
-        createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `bans` (`user` BIGINT NOT NULL, `issued_on` BIGINT NOT NULL, `expires_at` BIGINT NOT NULL, `reason` TEXT NOT NULL, PRIMARY KEY(`user`))");
+        createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `bans` (`user` BIGINT NOT NULL, `guild` BIGINT NOT NULL DEFAULT 0, `issued_on` BIGINT NOT NULL, `expires_at` BIGINT NOT NULL, `reason` TEXT NOT NULL, PRIMARY KEY(`user`))");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `ticket_metadata` (`id` INT NOT NULL AUTO_INCREMENT, `guild_id` BIGINT NOT NULL, `channel_id` BIGINT NULL, `created_at` BIGINT NOT NULL, `ticket_number` VARCHAR(32) NOT NULL, `client_id` VARCHAR(64) NOT NULL, `client_name` VARCHAR(255) NOT NULL, `client_role_id` VARCHAR(32) NOT NULL, `type` VARCHAR(32) NOT NULL, `state` INT NOT NULL, PRIMARY KEY(`id`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `ticket_log` (`id` INT NOT NULL AUTO_INCREMENT, `ticket_id` INT NOT NULL, `time` BIGINT NOT NULL, `line` TEXT NOT NULL, PRIMARY KEY(`id`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `ticket_messages` (`id` INT NOT NULL AUTO_INCREMENT, `ticket_id` INT NOT NULL, `message_id` BIGINT NOT NULL, `author_id` BIGINT NOT NULL, `author_name` VARCHAR(255) NOT NULL, `author_avatar_url` TEXT, `content` MEDIUMTEXT NOT NULL, `attachments` TEXT NOT NULL, `sent_at` BIGINT NOT NULL, `edited` INT NOT NULL, `deleted` INT NOT NULL, PRIMARY KEY(`id`), UNIQUE KEY `ticket_message_constraint` (`ticket_id`,`message_id`));");
         createTables.executeUpdate("CREATE TABLE IF NOT EXISTS `bad_images` (`id` INT NOT NULL AUTO_INCREMENT, `similarity_hash` TEXT NOT NULL, `b64_source` TEXT NOT NULL, PRIMARY KEY(`id`));");
         createTables.close();
+
+        ensureColumnExists("appeals", "guild", "BIGINT NOT NULL DEFAULT 0");
+        ensureColumnExists("bans", "guild", "BIGINT NOT NULL DEFAULT 0");
+    }
+
+    protected void ensureColumnExists(String table, String column, String definition) throws SQLException {
+        try (ResultSet rs = connection.getMetaData().getColumns(null, null, table, column)) {
+            if (!rs.next()) {
+                try (Statement alter = connection.createStatement()) {
+                    alter.executeUpdate("ALTER TABLE `" + table + "` ADD COLUMN `" + column + "` " + definition + ";");
+                }
+            }
+        }
     }
 
     @Override
@@ -409,26 +422,30 @@ public class MySQLStorageManager extends AbstractStorageManager {
     }
 
     @Override
-    public int addAppeal(UserSnowflake user, String message) {
+    public int addAppeal(UserSnowflake user, long guildId, String message) {
         checkConnection();
         try {
+            long time = Instant.now().getEpochSecond();
+
             try (PreparedStatement addAppealEntry = connection.prepareStatement(
-                    "INSERT INTO `appeals` (`user`, `action_time`, `time`, `message`, `state`) VALUES (?, ?, ?, ?, ?);")) {
-                addAppealEntry.setLong(1, user.getIdLong());
-                addAppealEntry.setLong(2, -1);
-                addAppealEntry.setLong(3, Instant.now().getEpochSecond());
-                addAppealEntry.setString(4, message);
-                addAppealEntry.setInt(5, Appeal.State.PENDING.ordinal());
+                    "INSERT INTO `appeals` (`guild`, `user`, `action_time`, `time`, `message`, `state`) VALUES (?, ?, ?, ?, ?, ?);")) {
+                addAppealEntry.setLong(1, guildId);
+                addAppealEntry.setLong(2, user.getIdLong());
+                addAppealEntry.setLong(3, -1);
+                addAppealEntry.setLong(4, time);
+                addAppealEntry.setString(5, message);
+                addAppealEntry.setInt(6, Appeal.State.PENDING.ordinal());
                 addAppealEntry.executeUpdate();
             }
 
             try (PreparedStatement getAppealEntry = connection.prepareStatement(
-                    "SELECT `id` FROM `appeals` WHERE `user`=? AND `action_time`=? AND `time`=? AND `message`=? AND `state`=? LIMIT 1;")) {
-                getAppealEntry.setLong(1, user.getIdLong());
-                getAppealEntry.setLong(2, -1);
-                getAppealEntry.setLong(3, Instant.now().getEpochSecond());
-                getAppealEntry.setString(4, message);
-                getAppealEntry.setInt(5, Appeal.State.PENDING.ordinal());
+                    "SELECT `id` FROM `appeals` WHERE `guild`=? AND `user`=? AND `action_time`=? AND `time`=? AND `message`=? AND `state`=? LIMIT 1;")) {
+                getAppealEntry.setLong(1, guildId);
+                getAppealEntry.setLong(2, user.getIdLong());
+                getAppealEntry.setLong(3, -1);
+                getAppealEntry.setLong(4, time);
+                getAppealEntry.setString(5, message);
+                getAppealEntry.setInt(6, Appeal.State.PENDING.ordinal());
 
                 try (ResultSet rs = getAppealEntry.executeQuery()) {
                     if (rs.next()) {
@@ -447,17 +464,17 @@ public class MySQLStorageManager extends AbstractStorageManager {
         List<Appeal> appeals = new ArrayList<>();
 
         try (PreparedStatement getAppealEntry = connection.prepareStatement(
-                "SELECT `id`, `action_time`, `time`, `message`, `state` FROM `appeals` WHERE `user`=? ORDER BY `time` ASC LIMIT ?;")) {
+                "SELECT `id`, `guild`, `action_time`, `time`, `message`, `state` FROM `appeals` WHERE `user`=? ORDER BY `time` ASC LIMIT ?;")) {
             getAppealEntry.setLong(1, user.getIdLong());
             getAppealEntry.setInt(2, limit);
 
             try (ResultSet rs = getAppealEntry.executeQuery()) {
                 while (rs.next()) {
                     long actionTimeEpoch = rs.getLong("action_time");
-                    Instant actionTime = Instant.ofEpochSecond(actionTimeEpoch);
+                    Instant actionTime = actionTimeEpoch == -1 ? null : Instant.ofEpochSecond(actionTimeEpoch);
                     Instant time = Instant.ofEpochSecond(rs.getLong("time"));
 
-                    appeals.add(new Appeal(rs.getInt("id"), user, time, actionTime, rs.getString("message"), Appeal.State.values()[rs.getInt("state")]));
+                    appeals.add(new Appeal(rs.getInt("id"), rs.getLong("guild"), user, time, actionTime, rs.getString("message"), Appeal.State.values()[rs.getInt("state")]));
                 }
             }
         } catch (SQLException ignored) { }
@@ -471,16 +488,40 @@ public class MySQLStorageManager extends AbstractStorageManager {
         List<Appeal> appeals = new ArrayList<>();
 
         try (PreparedStatement getAppealEntry = connection.prepareStatement(
-                "SELECT `id`, `user`, `action_time`, `time`, `message`, `state` FROM `appeals` ORDER BY `time` ASC LIMIT ?;")) {
+                "SELECT `id`, `guild`, `user`, `action_time`, `time`, `message`, `state` FROM `appeals` ORDER BY `time` ASC LIMIT ?;")) {
             getAppealEntry.setInt(1, limit);
 
             try (ResultSet rs = getAppealEntry.executeQuery()) {
                 while (rs.next()) {
                     long actionTimeEpoch = rs.getLong("action_time");
-                    Instant actionTime = Instant.ofEpochSecond(actionTimeEpoch);
+                    Instant actionTime = actionTimeEpoch == -1 ? null : Instant.ofEpochSecond(actionTimeEpoch);
                     Instant time = Instant.ofEpochSecond(rs.getLong("time"));
 
-                    appeals.add(new Appeal(rs.getInt("id"), User.fromId(rs.getLong("user")), time, actionTime, rs.getString("message"), Appeal.State.values()[rs.getInt("state")]));
+                    appeals.add(new Appeal(rs.getInt("id"), rs.getLong("guild"), User.fromId(rs.getLong("user")), time, actionTime, rs.getString("message"), Appeal.State.values()[rs.getInt("state")]));
+                }
+            }
+        } catch (SQLException ignored) { }
+
+        return appeals;
+    }
+
+    @Override
+    public List<Appeal> getAppealsForGuild(long guildId, int limit) {
+        checkConnection();
+        List<Appeal> appeals = new ArrayList<>();
+
+        try (PreparedStatement getAppealEntry = connection.prepareStatement(
+                "SELECT `id`, `user`, `action_time`, `time`, `message`, `state` FROM `appeals` WHERE `guild`=? ORDER BY `time` ASC LIMIT ?;")) {
+            getAppealEntry.setLong(1, guildId);
+            getAppealEntry.setInt(2, limit);
+
+            try (ResultSet rs = getAppealEntry.executeQuery()) {
+                while (rs.next()) {
+                    long actionTimeEpoch = rs.getLong("action_time");
+                    Instant actionTime = actionTimeEpoch == -1 ? null : Instant.ofEpochSecond(actionTimeEpoch);
+                    Instant time = Instant.ofEpochSecond(rs.getLong("time"));
+
+                    appeals.add(new Appeal(rs.getInt("id"), guildId, User.fromId(rs.getLong("user")), time, actionTime, rs.getString("message"), Appeal.State.values()[rs.getInt("state")]));
                 }
             }
         } catch (SQLException ignored) { }
@@ -492,17 +533,17 @@ public class MySQLStorageManager extends AbstractStorageManager {
     public Appeal getAppeal(int id) {
         checkConnection();
         try (PreparedStatement getLogEntry = connection.prepareStatement(
-                "SELECT `action_time`, `time`, `user`, `message`, `state` FROM `appeals` WHERE `id`=?;")) {
+                "SELECT `guild`, `action_time`, `time`, `user`, `message`, `state` FROM `appeals` WHERE `id`=?;")) {
             getLogEntry.setInt(1, id);
 
             try (ResultSet rs = getLogEntry.executeQuery()) {
                 if (rs.next()) {
                     long actionTimeEpoch = rs.getLong("action_time");
-                    Instant actionTime = Instant.ofEpochSecond(actionTimeEpoch);
+                    Instant actionTime = actionTimeEpoch == -1 ? null : Instant.ofEpochSecond(actionTimeEpoch);
                     Instant time = Instant.ofEpochSecond(rs.getLong("time"));
-                    UserSnowflake target = User.fromId(rs.getLong("target"));
+                    UserSnowflake target = User.fromId(rs.getLong("user"));
 
-                    return new Appeal(id, target, time, actionTime, rs.getString("message"), Appeal.State.values()[rs.getInt("state")]);
+                    return new Appeal(id, rs.getLong("guild"), target, time, actionTime, rs.getString("message"), Appeal.State.values()[rs.getInt("state")]);
                 }
             }
         } catch (SQLException ignored) { }
@@ -729,13 +770,19 @@ public class MySQLStorageManager extends AbstractStorageManager {
     public void addBan(BanData data) {
         checkConnection();
         try (PreparedStatement addBan = connection.prepareStatement(
-                "INSERT INTO `bans` (`user`, `issued_on`, `expires_at`) VALUES (?, ?, ?) " +
-                        "ON DUPLICATE KEY UPDATE `expires_at`=?;")) {
+                "INSERT INTO `bans` (`user`, `guild`, `issued_on`, `expires_at`, `reason`) VALUES (?, ?, ?, ?, ?) " +
+                        "ON DUPLICATE KEY UPDATE `guild`=?, `issued_on`=?, `expires_at`=?, `reason`=?;")) {
+            long issuedOn = data.issuedOn().getEpochSecond();
             long expiresAt = data.expiryTime() == null ? -1 : data.expiryTime().getEpochSecond();
             addBan.setLong(1, data.userId());
-            addBan.setLong(2, data.issuedOn().getEpochSecond());
-            addBan.setLong(3, expiresAt);
+            addBan.setLong(2, data.guildId());
+            addBan.setLong(3, issuedOn);
             addBan.setLong(4, expiresAt);
+            addBan.setString(5, data.reason());
+            addBan.setLong(6, data.guildId());
+            addBan.setLong(7, issuedOn);
+            addBan.setLong(8, expiresAt);
+            addBan.setString(9, data.reason());
             addBan.executeUpdate();
         } catch (SQLException ignored) { }
     }
@@ -753,13 +800,13 @@ public class MySQLStorageManager extends AbstractStorageManager {
     public BanData getBan(long userId) {
         checkConnection();
         try (PreparedStatement getAuthSession = connection.prepareStatement(
-                "SELECT (`issued_on`, `expires_at`, `reason`) FROM `bans` WHERE `user`=?;")) {
+                "SELECT `guild`, `issued_on`, `expires_at`, `reason` FROM `bans` WHERE `user`=?;")) {
             getAuthSession.setLong(1, userId);
 
             try (ResultSet rs = getAuthSession.executeQuery()) {
                 if (rs.next()) {
                     long time = rs.getLong("expires_at");
-                    return new BanData(userId, Instant.ofEpochSecond(rs.getLong("issued_on")), time == -1 ? null : Instant.ofEpochSecond(time), rs.getString("reason"));
+                    return new BanData(userId, rs.getLong("guild"), Instant.ofEpochSecond(rs.getLong("issued_on")), time == -1 ? null : Instant.ofEpochSecond(time), rs.getString("reason"));
                 }
             }
         } catch (SQLException ignored) { }
@@ -775,7 +822,7 @@ public class MySQLStorageManager extends AbstractStorageManager {
             try (ResultSet rs = getAuthSession.executeQuery()) {
                 while (rs.next()) {
                     long time = rs.getLong("expires_at");
-                    bans.add(new BanData(rs.getLong("user"), Instant.ofEpochSecond(rs.getLong("issued_on")), time == -1 ? null : Instant.ofEpochSecond(time), rs.getString("reason")));
+                    bans.add(new BanData(rs.getLong("user"), rs.getLong("guild"), Instant.ofEpochSecond(rs.getLong("issued_on")), time == -1 ? null : Instant.ofEpochSecond(time), rs.getString("reason")));
                 }
             }
         } catch (SQLException ignored) { }

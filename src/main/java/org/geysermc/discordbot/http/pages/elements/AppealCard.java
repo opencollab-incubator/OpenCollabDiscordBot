@@ -25,7 +25,9 @@
 
 package org.geysermc.discordbot.http.pages.elements;
 
+import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.User;
+import org.geysermc.discordbot.GeyserBot;
 import org.geysermc.discordbot.http.html.Element;
 import org.geysermc.discordbot.http.html.FAIcon;
 import org.geysermc.discordbot.http.html.HtmlRenderable;
@@ -33,17 +35,30 @@ import org.geysermc.discordbot.storage.Appeal;
 
 public class AppealCard extends Element {
     public AppealCard(Appeal appeal, User resolvedUser, boolean addActionButtons) {
+        this(appeal, resolvedUser, addActionButtons, addActionButtons);
+    }
+
+    public AppealCard(Appeal appeal, User resolvedUser, boolean showSubmitterName, boolean addActionButtons) {
         super("div");
+
+        Guild originGuild = appeal.guildId() > 0 && GeyserBot.getJDA() != null
+                ? GeyserBot.getJDA().getGuildById(appeal.guildId())
+                : null;
 
         Element elements = Element.div("flex min-w-0 flex-col justify-center")
                 .addInnerElement(
                         Element.of("h3", "mt-0 mb-2 text-lg font-semibold")
                                 .addInnerElement(new FAIcon(appeal.state().icon()))
                                 .addInnerElement(" ")
-                                .addInnerElement(addActionButtons ? "%s's Appeal".formatted(resolvedUser.getEffectiveName()) : appeal.state().title())
+                                .addSafeInnerElement(showSubmitterName ? "%s's Appeal".formatted(resolvedUser.getEffectiveName()) : appeal.state().title())
                 )
                 .addInnerElement(
                         Element.of("p", "text-sm leading-relaxed text-gray-700 dark:text-gray-300")
+                                .addInnerElement(
+                                        originGuild == null ?
+                                                HtmlRenderable.EMPTY :
+                                                Element.of("p").addSafeInnerElement("Server: " + originGuild.getName())
+                                )
                                 .addInnerElement(Element.of("p")
                                         .addInnerElement("Submitted On ")
                                         .addInnerElement(Element.staticTimeDisplay(appeal.creationTime())))

@@ -422,7 +422,7 @@ public class ModerationHelper {
                 return;
             }
             // Ban user
-            GeyserBot.storageManager.addBan(new BanData(user, Instant.now(), days == -1 ? null : Instant.now().plus(days, ChronoUnit.DAYS), reason));
+            GeyserBot.storageManager.addBan(new BanData(user, guild, Instant.now(), days == -1 ? null : Instant.now().plus(days, ChronoUnit.DAYS), reason));
             BotServers.executeFromAll(guild, (server) -> {
                 server.ban(user, daysDeleted, TimeUnit.DAYS).reason(reason).queue(ignored -> {}, t -> {});
                 LogHelper.log(server, bannedEmbed);
@@ -466,6 +466,7 @@ public class ModerationHelper {
 
     public static MessageEmbed revokeBan(long userId, User mod, String reason) {
         UserSnowflake user = UserSnowflake.fromId(userId);
+        GeyserBot.storageManager.removeBan(userId);
 
         for (Appeal appeal : GeyserBot.storageManager.getAppeals(user, 5)) {
             if (appeal.state().equals(Appeal.State.PENDING)) {

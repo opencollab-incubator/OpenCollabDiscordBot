@@ -51,7 +51,9 @@ public enum MemberRank {
             MemberRolePermissions.MANAGE_RANKS,
             MemberRolePermissions.MANAGE_PERMISSIONS,
             MemberRolePermissions.VIEW_TICKETS,
-            MemberRolePermissions.MANAGE_TICKETS
+            MemberRolePermissions.MANAGE_TICKETS,
+            MemberRolePermissions.VIEW_APPEALS,
+            MemberRolePermissions.MANAGE_APPEALS
     );
 
     private final String name;

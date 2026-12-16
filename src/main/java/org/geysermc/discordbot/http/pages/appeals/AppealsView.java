@@ -25,26 +25,35 @@
 
 package org.geysermc.discordbot.http.pages.appeals;
 
+import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.User;
-import net.dv8tion.jda.api.entities.UserSnowflake;
 import org.geysermc.discordbot.GeyserBot;
 import org.geysermc.discordbot.http.html.Base;
 import org.geysermc.discordbot.http.html.Element;
 import org.geysermc.discordbot.http.html.FAIcon;
 import org.geysermc.discordbot.http.pages.elements.AppealCard;
 import org.geysermc.discordbot.http.pages.elements.BanCard;
+import org.geysermc.discordbot.permissions.MemberRolePermissions;
 import org.geysermc.discordbot.permissions.PermissionManager;
-import org.geysermc.discordbot.permissions.UserPermissions;
 import org.geysermc.discordbot.storage.Appeal;
 import org.geysermc.discordbot.storage.BanData;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 public class AppealsView extends Base {
+    private final Guild guild;
+
     public AppealsView(User user) {
+        this(user, null);
+    }
+
+    public AppealsView(User user, Guild guild) {
         super(user);
+        this.guild = guild;
     }
 
     @Override
@@ -53,12 +62,18 @@ public class AppealsView extends Base {
                 .addClass("opacity-0 transition-opacity rounded-xl p-2 mb-4")
                 .addField("id", "message-element"));
 
+        if (guild != null) {
+            addModerationContent(container, List.of(guild));
+            return;
+        }
+
         BanData data = GeyserBot.storageManager.getBan(user.getIdLong());
         List<Appeal> appeals = GeyserBot.storageManager.getAppeals(user, 5);
+        List<Guild> moderatedGuilds = getModeratedGuilds();
 
         if (data == null && appeals.isEmpty()) {
-            if (PermissionManager.hasPermission(user, UserPermissions.VIEW_APPEALS)) {
-                addModerationContent(container);
+            if (!moderatedGuilds.isEmpty()) {
+                addModerationContent(container, moderatedGuilds);
                 return;
             }
 
@@ -95,20 +110,47 @@ public class AppealsView extends Base {
                 container.addInnerElement(new AppealCard(appeal, user, false));
             }
         }
+
+        if (data == null && !moderatedGuilds.isEmpty()) {
+            addModerationContent(container, moderatedGuilds);
+        }
     }
 
-    private void addModerationContent(Element container) {
-        List<Appeal> appeals = GeyserBot.storageManager.getAppeals(25);
-        Map<UserSnowflake, Appeal> pendingAppeals = new LinkedHashMap<>();
+    private List<Guild> getModeratedGuilds() {
+        List<Guild> guilds = new ArrayList<>();
+        for (Guild g : GeyserBot.getJDA().getGuilds()) {
+            Member member = g.getMember(user);
+            if (member == null) continue;
+            if (PermissionManager.hasPermission(member, MemberRolePermissions.VIEW_APPEALS)
+                    || PermissionManager.hasPermission(member, MemberRolePermissions.MANAGE_APPEALS)) {
+                guilds.add(g);
+            }
+        }
+        return guilds;
+    }
 
-        for (Appeal appeal : appeals) {
-            if (pendingAppeals.containsKey(appeal.user())) continue;
-            if (!appeal.state().equals(Appeal.State.PENDING)) continue;
+    private void addModerationContent(Element container, List<Guild> guilds) {
+        Map<Long, Appeal> pendingAppeals = new LinkedHashMap<>();
+        Map<Long, Boolean> canManageGuild = new LinkedHashMap<>();
 
-            pendingAppeals.put(appeal.user(), appeal);
+        for (Guild targetGuild : guilds) {
+            Member member = targetGuild.getMember(user);
+            boolean canManage = PermissionManager.hasPermission(member, MemberRolePermissions.MANAGE_APPEALS);
+            canManageGuild.put(targetGuild.getIdLong(), canManage);
+
+            for (Appeal appeal : GeyserBot.storageManager.getAppealsForGuild(targetGuild.getIdLong(), 25)) {
+                if (!appeal.state().equals(Appeal.State.PENDING)) continue;
+                pendingAppeals.putIfAbsent(appeal.user().getIdLong(), appeal);
+            }
         }
 
-        container.addInnerElement(Element.h2().addInnerElement("Active Appeals:"));
+        Element heading = Element.h2();
+        if (guild != null) {
+            heading.addInnerElement("Active Appeals — ").addSafeInnerElement(guild.getName());
+        } else {
+            heading.addInnerElement("Active Appeals:");
+        }
+        container.addInnerElement(heading);
 
         if (pendingAppeals.isEmpty()) {
             container.addInnerElement(Element.p()
@@ -119,18 +161,19 @@ public class AppealsView extends Base {
         Element appealsContainer = Element.div("grid gap-4 justify-center");
         appealsContainer.addField("style", "grid-template-columns: 0.5fr 0.5fr;");
 
-        for (Map.Entry<UserSnowflake, Appeal> entry : pendingAppeals.entrySet()) {
-            User user = GeyserBot.getJDA().retrieveUserById(entry.getKey().getIdLong()).complete();
+        for (Appeal entry : pendingAppeals.values()) {
+            User appealUser = GeyserBot.getJDA().retrieveUserById(entry.user().getIdLong()).complete();
+            boolean canManage = canManageGuild.getOrDefault(entry.guildId(), false);
             Element appeal = Element.of("div");
             appeal.addInnerElement(
                     Element.of("span")
                             .addInnerElement(Element.img(
-                                    user.getEffectiveAvatarUrl(), "User Profile Picture",
+                                    appealUser.getEffectiveAvatarUrl(), "User Profile Picture",
                                     "w-16 h-16 rounded-lg mb-2"
                             ))
             );
 
-            appeal.addInnerElement(new AppealCard(entry.getValue(), user, true));
+            appeal.addInnerElement(new AppealCard(entry, appealUser, true, canManage));
 
             appealsContainer.addInnerElement(appeal);
         }

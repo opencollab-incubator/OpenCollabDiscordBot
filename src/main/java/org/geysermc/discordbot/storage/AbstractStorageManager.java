@@ -208,10 +208,11 @@ public abstract class AbstractStorageManager {
      * Submit an appeal
      *
      * @param user {@link UserSnowflake} that created the appeal
+     * @param guildId The Discord snowflake ID of the server the user was originally banned from
      * @param message The message of the appeal
      * @return The ID of the inserted appeal
      */
-    public abstract int addAppeal(UserSnowflake user, String message);
+    public abstract int addAppeal(UserSnowflake user, long guildId, String message);
 
     /**
      * Get the appeals of a user
@@ -229,6 +230,15 @@ public abstract class AbstractStorageManager {
      * @return List of {@link Appeal} returned
      */
     public abstract List<Appeal> getAppeals(int limit);
+
+    /**
+     * Get appeals originating from a specific guild
+     *
+     * @param guildId The Discord snowflake ID of the guild
+     * @param limit The limit of results to get
+     * @return List of {@link Appeal} returned
+     */
+    public abstract List<Appeal> getAppealsForGuild(long guildId, int limit);
 
     /**
      * Get an appeal by ID

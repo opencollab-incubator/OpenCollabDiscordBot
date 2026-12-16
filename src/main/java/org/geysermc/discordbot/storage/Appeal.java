@@ -29,7 +29,7 @@ import net.dv8tion.jda.api.entities.UserSnowflake;
 
 import java.time.Instant;
 
-public record Appeal(int id, UserSnowflake user, Instant creationTime, Instant actionTime, String message, State state) {
+public record Appeal(int id, long guildId, UserSnowflake user, Instant creationTime, Instant actionTime, String message, State state) {
     public enum State {
         PENDING("Pending Appeal", "clock"),
         APPROVED("Approved Appeal", "check"),
